@@ -39,7 +39,8 @@ Downloads-Ordner) und `docs/index.html` (Online-Version, https://177782628.githu
   Ein kurzes Veraendern der Seitenlaenge um 1 px brachte auf dem iPhone nichts und ist wieder entfernt.
 - Knopf „↻“ rechts in der Zeile „Bluetooth-Hinweise“: klappt die Hinweise unsichtbar kurz auf und zu und springt
   nach oben. Das richtet die Ansicht im Bluetooth Browser neu aus (wie das Antippen der Hinweise); Messwerte und
-  Verbindungen bleiben unberuehrt.
+  Verbindungen bleiben unberuehrt. Auf dem iPhone getestet: funktioniert; zusammen mit dem automatischen
+  Ausgleich richtet sich die Ansicht nach etwa 1 Sekunde auch von selbst wieder aus.
 - „Bluetooth-Hinweise“ aufgeraeumt: kurze Statuszeile, eingeklappter Bereich „Entwicklerinfos“ (Abstand oben,
   Verbindung) und vier kurze Punkte (Camper, Geraete, Tipp, Aktualisierung); veraltete Texte entfernt.
 
