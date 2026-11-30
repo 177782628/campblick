@@ -126,13 +126,12 @@
     .theme-switch input:checked::after { transform:translateX(16px); }
     .edit-start { margin:4px 0 2px; }
     .card.heater { display:flex; padding:0; }
-    .heater-link { flex:1; display:flex; flex-direction:column; min-width:0; padding:8px 10px; border-radius:14px; color:inherit; text-decoration:none; -webkit-tap-highlight-color:transparent; }
-    .heater-link:active { background:#f0f3f6; }
-    .heater .reading { flex:1; margin:0; font-size:14px; letter-spacing:normal; color:#285a92; }
-    .heater .measurement-visual { width:46px; height:55px; }
+    .heater-link { flex:1; display:flex; flex-direction:column; min-width:0; padding:8px 10px; border-radius:14px; color:inherit; }
+    .heater .reading { flex:1; flex-direction:column; justify-content:center; gap:6px; margin:0; font-size:14px; letter-spacing:normal; }
+    .heater .measurement-visual { width:46px; height:55px; opacity:.45; }
     .heater .measurement-visual .level { fill:#e0723c; }
     .heater .measurement-visual .vessel { fill:#fbe7dc; }
-    #heater-hint { margin:10px 0 0; }
+    .soon { padding:2px 10px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:11px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; }
     .add-display { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; min-width:0; min-height:0; aspect-ratio:1; padding:8px; border:1px dashed #aebbc9; border-radius:15px; background:transparent; color:#285a92; font-size:13px; line-height:1.25; }
     .add-display span { font-size:26px; line-height:1; }
     @media(max-width:370px) { .card { padding:7px 8px; } .card h3 { font-size:15px; } .card:not(.heater) .device { display:none; } .reading { font-size:24px; gap:5px; } .measurement-visual { width:30px; height:36px; } .bluetooth-button { padding:2px 5px; } }
@@ -182,10 +181,9 @@
     [data-theme="dark"] .measurement-visual .panel-surface { fill:#22303f; }
     [data-theme="dark"] .measurement-visual.is-unknown .sun { color:#5a646f; }
     [data-theme="dark"] .bluetooth-button,[data-theme="dark"] .action { background:#22303f; color:#9cc4f0; }
-    [data-theme="dark"] .heater .reading,[data-theme="dark"] .add-display { color:#9cc4f0; }
+    [data-theme="dark"] .add-display { color:#9cc4f0; }
     [data-theme="dark"] .add-display { border-color:#3f4b58; }
     [data-theme="dark"] .remove-display { color:#f08a72; }
-    [data-theme="dark"] .heater-link:active { background:#262c35; }
     [data-theme="dark"] .heater .measurement-visual .vessel { fill:#3d2619; }
     [data-theme="dark"] .theme-switch input { background:#48515c; }
     [data-theme="dark"] .theme-switch input:checked { background:#2f8f5b; }
@@ -229,7 +227,7 @@
       <ul class="hints">
         <li><b>Camper:</b> grau = Bluetooth aus oder kein Geraet zugeordnet, schwarz = bereit, faehrt = verbindet, gruen = alles verbunden. Antippen verbindet alle Geraete.</li>
         <li><b>Geraete:</b> Zuordnen ueber &bdquo;Geraet&ldquo; in der Kachel. Batterie = &bdquo;Snettbox-&hellip;&ldquo;, Gas = &bdquo;UTS Tank Sensor&ldquo; bzw. &bdquo;@UTS&hellip;&ldquo;. Die Temperatur kommt ueber die Snettbox, Solar ist noch offen.</li>
-        <li><b>Heizung:</b> Oeffnet die Truma App ueber den Kurzbefehl &bdquo;Truma oeffnen&ldquo; (Kurzbefehle-App: App oeffnen &rarr; Truma iNet System).</li>
+        <li><b>Heizung:</b> Die Truma-Anbindung folgt (coming soon). Der Bluetooth Browser laesst das Oeffnen anderer Apps nicht zu.</li>
         <li><b>Anpassen:</b> Eine Kachel lange halten startet das Bearbeiten: Kacheln verschieben, mit &times; entfernen, mit + hinzufuegen, Name und Marke oben antippen zum Aendern. &bdquo;Fertig&ldquo; beendet das Bearbeiten.</li>
         <li><b>Marke:</b> Im Bearbeitungsmodus unter dem Namen antippen: Sunlight, Hymer, Carthago oder Malibu waehlen, optional mit eigenem Logo-Bild (bleibt nur auf diesem Geraet).</li>
         <li><b>Tipp:</b> Hersteller-Apps vorher schliessen &ndash; die Geraete erlauben meist nur eine Verbindung gleichzeitig.</li>
@@ -245,7 +243,6 @@
     <section aria-label="Versorgungsuebersicht"><div class="cards">
       <button class="add-display" id="add-display" type="button" aria-haspopup="dialog" hidden><span aria-hidden="true">+</span> Anzeige hinzufuegen</button>
     </div></section>
-    <p class="notice" id="heater-hint" role="status" hidden>Kurzbefehl &bdquo;Truma oeffnen&ldquo; in der Kurzbefehle-App anlegen (Aktion: App oeffnen &rarr; Truma iNet System).</p>
     <p class="error" id="display-error" role="status" hidden></p>
     <noscript><p class="notice">JavaScript ist deaktiviert. Dashboard und Bluetooth benoetigen JavaScript.</p></noscript>
     <footer>LS Dashboard v1.3 - Keine Hersteller App</footer>
@@ -265,13 +262,13 @@
   </template>
   <template id="heater-template">
     <article class="card heater">
-      <a class="heater-link" href="shortcuts://run-shortcut?name=Truma%20oeffnen">
-        <h3></h3><span class="device">Truma App oeffnen</span>
+      <div class="heater-link">
+        <h3></h3><span class="device">Truma</span>
         <span class="reading"><span class="measurement-visual" aria-hidden="true"><svg viewBox="0 0 60 72">
           <path class="vessel" d="M30 4c3 12 17 20 17 39a17 17 0 0 1-34 0c0-9 5-15 8-22 3 5 4 9 6 11 3-9 1-18 3-28Z" stroke-linejoin="round"/>
           <path class="level" d="M30 37c3 7 9 10 9 18a9 9 0 0 1-18 0c0-8 6-11 9-18Z"/>
-        </svg></span>Oeffnen &rsaquo;</span>
-      </a>
+        </svg></span><span class="soon">Coming soon</span></span>
+      </div>
       <button class="remove-display" type="button" title="Anzeige entfernen">&times;</button>
     </article>
   </template>
@@ -352,7 +349,7 @@
   <dialog id="add-dialog" aria-labelledby="add-dialog-title">
     <h2 id="add-dialog-title">Anzeige hinzufuegen</h2>
     <form id="display-form" class="display-form">
-      <label>Art der Anzeige<select id="display-type"><option value="gas">Gasflasche</option><option value="battery">Batterie</option><option value="temperature">Temperatur (ueber Snettbox)</option><option value="solar">Solar</option><option value="autarky">Autarkie (aus Gas + Batterie)</option><option value="heater">Heizung (Truma App oeffnen)</option></select></label>
+      <label>Art der Anzeige<select id="display-type"><option value="gas">Gasflasche</option><option value="battery">Batterie</option><option value="temperature">Temperatur (ueber Snettbox)</option><option value="solar">Solar</option><option value="autarky">Autarkie (aus Gas + Batterie)</option><option value="heater">Heizung (coming soon)</option></select></label>
       <label>Name<input id="display-name" required maxlength="32" placeholder="z. B. Gasflasche 2" autocomplete="off"></label>
       <button class="action" type="submit">Hinzufuegen</button>
       <button class="action" id="cancel-display" type="button">Abbrechen</button>

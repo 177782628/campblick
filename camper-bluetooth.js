@@ -535,27 +535,19 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
       }
     }, state.retries * 3000);
   }
-  // The Truma iNet Box is not reachable via Web Bluetooth, so the heater tile only opens the Truma app through an
-  // iOS shortcut. It has no Bluetooth state and is kept out of `states`. The plain link keeps the tap a user action;
-  // if the page is still in front afterwards, the shortcut could not be opened and a setup hint is shown.
-  let heaterTimer = null;
-  function hideHeaterHint() { clearTimeout(heaterTimer); $("heater-hint").hidden = true; }
+  // Placeholder tile for the Truma heater (coming soon): the iNet Box is not reachable via Web Bluetooth and the
+  // Bluetooth Browser blocks links to other apps (tested), so the tile has no action. It is kept out of `states`.
   function addHeater(display) {
     const card = $("heater-template").content.firstElementChild.cloneNode(true);
     card.dataset.id = display.id;
     card.querySelector("h3").textContent = display.name;
-    card.querySelector(".heater-link").setAttribute("aria-label", display.name + ": Truma App oeffnen");
-    card.querySelector(".heater-link").addEventListener("click", () => {
-      clearTimeout(heaterTimer);
-      heaterTimer = setTimeout(() => { if (!document.hidden) $("heater-hint").hidden = false; }, 2500);
-    });
+    card.setAttribute("aria-label", display.name + ": Truma-Anbindung folgt (coming soon)");
     const remove = card.querySelector(".remove-display");
     remove.setAttribute("aria-label", display.name + ": Anzeige entfernen");
     remove.addEventListener("click", () => {
       if (!confirm('Anzeige "' + display.name + '" wirklich entfernen?')) return;
       if (!save(displays.filter(item => item.id !== display.id))) return;
       card.remove();
-      if (!document.querySelector(".heater")) hideHeaterHint();
       $("add-display").focus();
     });
     $("add-display").before(card);
@@ -930,7 +922,6 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     // The name is only editable in edit mode; leaving it saves a pending change (blur fires "change").
     camperName.readOnly = !on;
     if (!on && document.activeElement === camperName) camperName.blur();
-    if (on) hideHeaterHint();
   }
   function cancelPress() {
     if (press) clearTimeout(press.timer);
@@ -1005,7 +996,7 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   // Keeps iOS from scrolling the page while a tile is held after the long press.
   document.addEventListener("touchmove", event => { if (drag) event.preventDefault(); }, {passive:false});
   cards.addEventListener("contextmenu", event => event.preventDefault());
-  // No device dialog or Truma link from the release of a long press or while editing.
+  // No device dialog from the release of a long press or while editing.
   cards.addEventListener("click", event => {
     const allowed = editing && event.target.closest(".remove-display, #add-display");
     if (!allowed && (editing || Date.now() < suppressUntil)) { event.preventDefault(); event.stopPropagation(); }
@@ -1107,8 +1098,6 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
       scrollTo(0, 0);
     }));
   });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) hideHeaterHint(); });
-  addEventListener("pagehide", hideHeaterHint);
   $("environment-status").textContent = !supported
     ? "Bluetooth ist in diesem Browser nicht verfuegbar. Bitte im Bluetooth Browser oeffnen."
     : "Bluetooth ist in diesem Browser verfuegbar.";
