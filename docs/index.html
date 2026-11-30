@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f5f6f8">
+  <meta name="theme-color" content="#111418">
   <title>Campblick | LS Dashboard</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icon-192.png">
@@ -12,6 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Campblick">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem("campblick.theme") === "light" ? "light" : "dark"; } catch { document.documentElement.dataset.theme = "dark"; }</script>
   <style>
     :root { color-scheme:light; --ink:#202833; --muted:#616b78; --paper:#f5f6f8; --line:#e3e7ec; }
     * { box-sizing:border-box; }
@@ -21,6 +22,7 @@
     button:disabled { cursor:wait; opacity:.55; }
     :focus-visible { outline:3px solid #ba6d2b; outline-offset:3px; }
     [hidden] { display:none!important; }
+    .visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
     header { padding:18px 16px 12px; padding-top:calc(18px + max(env(safe-area-inset-top, 0px), var(--notch-fallback, 0px))); }
     .safe-area-probe { position:fixed; top:0; left:0; width:0; height:env(safe-area-inset-top, 0px); visibility:hidden; pointer-events:none; }
     .wrap { max-width:760px; margin:auto; }
@@ -46,31 +48,50 @@
       .brand.is-driving .camper,.brand.is-driving .camper-body { animation:none; }
       .brand.is-driving .wordmark { visibility:visible; }
     }
-    .camper-name { width:88px; min-width:0; border:1px solid #d8dee6; border-radius:9px; padding:8px; font-size:12px; font-weight:650; text-align:center; color:var(--ink); background:#fff; }
+    .camper-name { width:120px; min-width:0; padding:0 6px; border:1px solid transparent; border-radius:9px; font-size:23px; font-weight:750; letter-spacing:-1px; text-align:right; color:var(--ink); background:transparent; }
+    .camper-name:focus { border-color:var(--line); background:var(--card-bg, #fff); }
+    .camper-tag { display:flex; flex-direction:column; align-items:flex-end; flex-shrink:0; }
+    .camper-brand { display:flex; align-items:center; justify-content:flex-end; min-height:22px; max-width:160px; margin-top:-2px; padding:0 7px; border:0; border-radius:8px; background:transparent; color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; line-height:1; }
+    .camper-brand img { display:block; max-width:150px; max-height:28px; }
+    .camper-brand.is-icon { gap:5px; }
+    .camper-brand.is-icon img { width:auto; height:24px; max-height:none; }
+    .camper-brand.is-empty { font-weight:500; letter-spacing:normal; text-transform:none; opacity:.7; }
+    body:not(.is-editing) .camper-brand { pointer-events:none; }
+    body:not(.is-editing) .camper-brand.is-empty { display:none; }
+    body:not(.is-editing) .camper-name { pointer-events:none; -webkit-user-select:none; user-select:none; }
+    body.is-editing .camper-brand,body.is-editing .camper-name { outline:1px dashed var(--muted); outline-offset:1px; }
+    .camper-brand.is-text { min-height:20px; margin:1px 6px 0 0; padding:0 8px 0 10px; border:1px solid var(--line); border-radius:999px; color:var(--ink); font-size:10px; font-weight:650; letter-spacing:.26em; opacity:.85; }
+    .small-note { margin:0; font-size:12px; color:var(--muted); }
     h1 { font-size:14px; font-weight:450; color:var(--muted); margin:3px 0 0; }
     main { padding:0 16px max(12px,env(safe-area-inset-bottom)); }
     .notice { background:#fff5df; padding:8px 10px; font-size:12px; border-radius:9px; margin:0 0 10px; color:#755624; overflow-wrap:anywhere; }
     .error { color:#9b361d; font-size:12px; overflow-wrap:anywhere; }
-    .cards { display:grid; gap:10px; }
-    .card { background:#fff; border:1px solid var(--line); display:grid; grid-template-columns:minmax(0,1fr) auto; padding:9px 14px; border-radius:15px; line-height:1.3; }
+    .cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    @media(min-width:600px) { .cards { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+    .card { position:relative; min-width:0; min-height:0; aspect-ratio:1; overflow:hidden; background:#fff; border:1px solid var(--line); display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto auto minmax(0,1fr) auto auto; grid-template-areas:"title title" "device device" "status status" "reading reading" "detail detail" "updated bt"; padding:8px 10px; border-radius:15px; line-height:1.2; }
     .card.is-low { background:#ffe3e3; border-color:#d54b4b; }
     .card.is-low .reading,.card.is-low h3 { color:#9b2020; }
     .card.is-low .measurement-visual .level { fill:#c93636; }
     .card.is-stale .reading { opacity:.45; }
-    .low-warning { grid-column:1 / -1; margin:7px 0 0; color:#9b2020; font-size:12px; font-weight:650; }
-    .card-top { grid-column:1; grid-row:3; margin-top:3px; font-size:11px; }
+    .low-warning { grid-area:status; z-index:1; margin:0; background:inherit; color:#9b2020; font-size:11px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .card-top { grid-area:status; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .stall-warning { grid-area:status; z-index:1; margin:0; background:inherit; color:#a3600f; font-size:11px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .card.is-warn .status { color:#a3600f; font-weight:650; }
     .status { font-size:11px; color:var(--muted); }
-    .card h3 { grid-column:1; grid-row:1; font-size:16px; margin:0; overflow-wrap:anywhere; }
-    .device { grid-column:1; grid-row:2; font-size:11px; color:var(--muted); margin:1px 0; overflow-wrap:anywhere; }
-    .reading { grid-column:2; grid-row:1 / 4; align-self:center; padding-left:12px; font-size:44px; letter-spacing:-2px; line-height:1.1; font-weight:650; display:flex; align-items:center; gap:10px; }
+    .card h3 { grid-area:title; font-size:16px; margin:0; padding-right:24px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .device { grid-area:device; font-size:11px; color:var(--muted); margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .reading { grid-area:reading; align-self:center; margin:2px 0; font-size:30px; letter-spacing:-1px; line-height:1.1; font-weight:650; display:flex; align-items:center; gap:8px; }
     .reading-value { white-space:nowrap; }
-    .measurement-visual { width:54px; height:64px; flex-shrink:0; color:#647487; letter-spacing:normal; }
+    .measurement-visual { width:36px; height:43px; flex-shrink:0; color:#647487; letter-spacing:normal; }
     .measurement-visual svg { display:block; width:100%; height:100%; overflow:visible; }
     .measurement-visual .outline { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
     .measurement-visual .vessel { fill:#f0f3f6; stroke:currentColor; stroke-width:2; }
     .measurement-visual .level { fill:#d49b45; }
     .battery .measurement-visual .level { fill:#399179; }
     .temperature .measurement-visual .level { fill:#d0603a; }
+    .autarky .measurement-visual .level { fill:#5b8fd6; }
+    .card.autarky.is-stale .measurement-visual .level { fill:#9aa5b1; }
+    .reading-value .unit { margin-left:4px; font-size:15px; font-weight:600; letter-spacing:0; }
     .measurement-visual.is-unknown .level { fill:#c3cad3; }
     .measurement-visual .panel-surface { fill:#e4edf7; stroke:currentColor; stroke-width:2; stroke-linejoin:round; }
     .measurement-visual .sun { color:#d99c26; }
@@ -78,17 +99,43 @@
     .measurement-visual .sun path { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
     .measurement-visual.is-unknown .sun { color:#b5bdc7; }
     .measurement-visual .unknown { fill:var(--muted); font:600 16px system-ui,sans-serif; text-anchor:middle; }
-    @media(max-width:350px) { .measurement-visual { width:40px; height:54px; } .reading { font-size:36px; gap:6px; padding-left:6px; } }
-    dl { grid-column:1 / -1; margin:9px 0 0; }
-    dl div { display:flex; justify-content:space-between; gap:12px; border-top:1px solid var(--line); padding-top:7px; font-size:12px; }
-    dt { color:var(--muted); } dd { margin:0; font-weight:600; }
-    .card-footer { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:4px; }
-    .updated { margin:0; color:var(--muted); font-size:10px; overflow-wrap:anywhere; }
-    .bluetooth-button { display:flex; align-items:center; justify-content:center; flex-shrink:0; gap:4px; min-height:44px; padding:4px 8px; border:0; border-radius:9px; background:#edf3fa; color:#285a92; font-size:11px; }
-    .bluetooth-button svg { width:15px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; }
-    .remove-display { flex-shrink:0; min-width:44px; min-height:44px; border:0; border-radius:9px; background:transparent; color:#8b4030; font-size:20px; }
-    .add-display { display:block; width:100%; min-height:44px; margin-top:10px; border:1px dashed #aebbc9; border-radius:12px; background:transparent; color:#285a92; font-size:14px; }
-    .add-display span { font-size:22px; vertical-align:middle; margin-right:6px; }
+    dl { grid-area:detail; margin:0; }
+    dl div { display:flex; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding-top:3px; font-size:10px; white-space:nowrap; }
+    dt { color:var(--muted); flex-shrink:0; } dd { margin:0; font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+    .card-footer { display:contents; }
+    .updated { grid-area:updated; align-self:center; margin:3px 0 0; color:var(--muted); font-size:10px; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+    .bluetooth-button { grid-area:bt; align-self:end; display:flex; align-items:center; justify-content:center; gap:3px; min-height:34px; margin:3px 0 0 4px; padding:2px 7px; border:0; border-radius:9px; background:#edf3fa; color:#285a92; font-size:11px; }
+    .bluetooth-button svg { width:13px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; }
+    .remove-display { display:none; position:absolute; top:1px; right:1px; z-index:2; min-width:38px; min-height:38px; padding:0; border:0; border-radius:12px; background:transparent; color:#8b4030; font-size:19px; line-height:1; }
+    .cards { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+    .cards.is-editing .remove-display { display:block; }
+    .cards.is-editing .card { touch-action:none; cursor:grab; animation:tile-wiggle .28s ease-in-out infinite alternate; }
+    .cards.is-editing .card:nth-child(even) { animation-delay:-.14s; }
+    .cards.is-editing .bluetooth-button,.cards.is-editing .heater-link { pointer-events:none; }
+    .cards.is-editing .bluetooth-button { opacity:.45; }
+    .card.is-dragging { z-index:5; animation:none!important; pointer-events:none; cursor:grabbing; box-shadow:0 10px 24px #20283340; }
+    @keyframes tile-wiggle { from { transform:rotate(-.7deg); } to { transform:rotate(.7deg); } }
+    @media(prefers-reduced-motion:reduce) { .cards.is-editing .card { animation:none; } }
+    .edit-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 8px; font-size:12px; color:var(--muted); line-height:1.3; }
+    .edit-bar .action { flex-shrink:0; min-height:38px; font-weight:650; }
+    .edit-bar > span { flex:1; min-width:0; }
+    .theme-switch { display:flex; align-items:center; gap:6px; flex-shrink:0; min-height:38px; font-size:12px; color:var(--ink); cursor:pointer; }
+    .theme-switch input { -webkit-appearance:none; appearance:none; position:relative; width:38px; height:22px; margin:0; padding:0; border:0; border-radius:11px; background:#c3cad3; cursor:pointer; transition:background .2s; }
+    .theme-switch input::after { content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px #0004; transition:transform .2s; }
+    .theme-switch input:checked { background:#2f8f5b; }
+    .theme-switch input:checked::after { transform:translateX(16px); }
+    .edit-start { margin:4px 0 2px; }
+    .card.heater { display:flex; padding:0; }
+    .heater-link { flex:1; display:flex; flex-direction:column; min-width:0; padding:8px 10px; border-radius:14px; color:inherit; text-decoration:none; -webkit-tap-highlight-color:transparent; }
+    .heater-link:active { background:#f0f3f6; }
+    .heater .reading { flex:1; margin:0; font-size:14px; letter-spacing:normal; color:#285a92; }
+    .heater .measurement-visual { width:46px; height:55px; }
+    .heater .measurement-visual .level { fill:#e0723c; }
+    .heater .measurement-visual .vessel { fill:#fbe7dc; }
+    #heater-hint { margin:10px 0 0; }
+    .add-display { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; min-width:0; min-height:0; aspect-ratio:1; padding:8px; border:1px dashed #aebbc9; border-radius:15px; background:transparent; color:#285a92; font-size:13px; line-height:1.25; }
+    .add-display span { font-size:26px; line-height:1; }
+    @media(max-width:370px) { .card { padding:7px 8px; } .card h3 { font-size:15px; } .card:not(.heater) .device { display:none; } .reading { font-size:24px; gap:5px; } .measurement-visual { width:30px; height:36px; } .bluetooth-button { padding:2px 5px; } }
     dialog { width:min(440px,calc(100% - 32px)); max-height:85dvh; overflow:auto; padding:22px; border:1px solid var(--line); border-radius:18px; color:var(--ink); background:#fff; }
     dialog::backdrop { background:#20283366; }
     dialog h2 { margin:0 0 10px; font-size:20px; }
@@ -111,7 +158,38 @@
     .hints li { margin:0 0 6px; }
     code { font-size:11px; overflow-wrap:anywhere; white-space:pre-wrap; }
     footer { text-align:center; font-size:10px; color:var(--muted); padding-top:10px; }
-    @media(max-width:350px) { .brand-identity { --camper-width:56px; padding-left:63px; } .wordmark { font-size:20px; } }
+    @media(max-width:350px) { .brand-identity { --camper-width:56px; padding-left:63px; } .wordmark,.camper-name { font-size:20px; } .camper-name { width:100px; } }
+    .camper [fill="#f5f6f8"] { fill:var(--paper); }
+    .camper [stroke="#f5f6f8"] { stroke:var(--paper); }
+    /* Dark mode (switch in edit mode): overrides the light colours above. */
+    :root[data-theme="dark"] { color-scheme:dark; --ink:#e6eaef; --muted:#9aa5b1; --paper:#111418; --line:#2a313a; }
+    [data-theme="dark"] .camper { color:#56606b; }
+    [data-theme="dark"] .brand[data-camper="ready"] .camper,[data-theme="dark"] .brand[data-camper="connecting"] .camper { color:#e6eaef; }
+    [data-theme="dark"] .brand[data-camper="connected"] .camper { color:#4cb07a; }
+    [data-theme="dark"] input,[data-theme="dark"] select { background:#1b2027; border-color:#353d48; }
+    [data-theme="dark"] .camper-name { --card-bg:#1b2027; background:transparent; border-color:transparent; }
+    [data-theme="dark"] .camper-name:focus { background:var(--card-bg); border-color:var(--line); }
+    [data-theme="dark"] .camper-brand img { padding:2px; border-radius:6px; background:#e6eaef; }
+    [data-theme="dark"] .card,[data-theme="dark"] dialog { background:#1b2027; }
+    [data-theme="dark"] .card.is-low { background:#3a1d20; border-color:#a83e3e; }
+    [data-theme="dark"] .card.is-low .reading,[data-theme="dark"] .card.is-low h3,[data-theme="dark"] .low-warning { color:#ff9d9d; }
+    [data-theme="dark"] .notice { background:#3a3120; color:#f0d49a; }
+    [data-theme="dark"] .error { color:#ff9d88; }
+    [data-theme="dark"] .stall-warning,[data-theme="dark"] .card.is-warn .status { color:#f0b45a; }
+    [data-theme="dark"] .measurement-visual { color:#8b99a9; }
+    [data-theme="dark"] .measurement-visual .vessel { fill:#262c35; }
+    [data-theme="dark"] .measurement-visual.is-unknown .level { fill:#48515c; }
+    [data-theme="dark"] .measurement-visual .panel-surface { fill:#22303f; }
+    [data-theme="dark"] .measurement-visual.is-unknown .sun { color:#5a646f; }
+    [data-theme="dark"] .bluetooth-button,[data-theme="dark"] .action { background:#22303f; color:#9cc4f0; }
+    [data-theme="dark"] .heater .reading,[data-theme="dark"] .add-display { color:#9cc4f0; }
+    [data-theme="dark"] .add-display { border-color:#3f4b58; }
+    [data-theme="dark"] .remove-display { color:#f08a72; }
+    [data-theme="dark"] .heater-link:active { background:#262c35; }
+    [data-theme="dark"] .heater .measurement-visual .vessel { fill:#3d2619; }
+    [data-theme="dark"] .theme-switch input { background:#48515c; }
+    [data-theme="dark"] .theme-switch input:checked { background:#2f8f5b; }
+    [data-theme="dark"] dialog::backdrop { background:#000000aa; }
   </style>
 </head>
 <body>
@@ -130,16 +208,19 @@
           <circle cx="112" cy="51" r="8" fill="currentColor"/>
         </svg></button><div class="wordmark">campblick</div>
       </div>
-      <input class="camper-name" id="camper-name" aria-label="Campername bearbeiten" aria-describedby="name-error" value="FIETE" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done">
+      <div class="camper-tag">
+        <input class="camper-name" id="camper-name" aria-label="Campername (im Bearbeitungsmodus aenderbar)" aria-describedby="name-error" value="Name" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done" readonly>
+        <button class="camper-brand is-empty" id="camper-brand" type="button" aria-haspopup="dialog">Marke waehlen</button>
+      </div>
     </div>
     <p class="error" id="name-error" role="status" hidden></p>
     <p class="status" id="quick-start-status" role="status" hidden></p>
-    <h1>Gas, Batterie und Solar auf einen Blick.</h1>
+    <h1 class="visually-hidden">Campblick</h1>
   </div></header>
   <main class="wrap">
     <div class="hints-row">
     <button class="view-refresh" id="view-refresh" type="button" aria-label="Ansicht neu ausrichten" title="Ansicht neu ausrichten">&#8635;</button>
-    <details id="hints"><summary>Bluetooth-Hinweise</summary>
+    <details id="hints"><summary>Hinweise</summary>
       <p id="environment-status" role="status">Dashboard wird geladen. Falls keine Anzeigen erscheinen: JavaScript pruefen.</p>
       <details class="diagnose"><summary>Entwicklerinfos</summary>
         <p>Abstand oben:</p><code id="notch-diagnosis">wird gemessen ...</code>
@@ -147,28 +228,51 @@
       </details>
       <ul class="hints">
         <li><b>Camper:</b> grau = Bluetooth aus oder kein Geraet zugeordnet, schwarz = bereit, faehrt = verbindet, gruen = alles verbunden. Antippen verbindet alle Geraete.</li>
-        <li><b>Geraete:</b> Batterie = &bdquo;Snettbox-&hellip;&ldquo;, Gas = &bdquo;UTS Tank Sensor&ldquo; bzw. &bdquo;@UTS&hellip;&ldquo;. Die Temperatur kommt ueber die Snettbox, Solar ist noch offen.</li>
+        <li><b>Geraete:</b> Zuordnen ueber &bdquo;Geraet&ldquo; in der Kachel. Batterie = &bdquo;Snettbox-&hellip;&ldquo;, Gas = &bdquo;UTS Tank Sensor&ldquo; bzw. &bdquo;@UTS&hellip;&ldquo;. Die Temperatur kommt ueber die Snettbox, Solar ist noch offen.</li>
+        <li><b>Heizung:</b> Oeffnet die Truma App ueber den Kurzbefehl &bdquo;Truma oeffnen&ldquo; (Kurzbefehle-App: App oeffnen &rarr; Truma iNet System).</li>
+        <li><b>Anpassen:</b> Eine Kachel lange halten startet das Bearbeiten: Kacheln verschieben, mit &times; entfernen, mit + hinzufuegen, Name und Marke oben antippen zum Aendern. &bdquo;Fertig&ldquo; beendet das Bearbeiten.</li>
+        <li><b>Marke:</b> Im Bearbeitungsmodus unter dem Namen antippen: Sunlight, Hymer, Carthago oder Malibu waehlen, optional mit eigenem Logo-Bild (bleibt nur auf diesem Geraet).</li>
         <li><b>Tipp:</b> Hersteller-Apps vorher schliessen &ndash; die Geraete erlauben meist nur eine Verbindung gleichzeitig.</li>
-        <li><b>Aktualisierung:</b> Batterie laufend, Gas alle 20 Sekunden, Temperatur mit den ausfuehrlichen Snettbox-Meldungen (daher &bdquo;Stand&ldquo;).</li>
+        <li><b>Messwerte:</b> Batterie laufend, Gas alle 20 Sekunden, Temperatur mit den ausfuehrlichen Snettbox-Meldungen (daher &bdquo;Stand&ldquo;).</li>
+        <li><b>Autarkie:</b> Schaetzt aus dem Verbrauch der letzten 24 bis 48 Stunden, wie lange Gas und Batterie (inkl. Solar) noch reichen. Zuverlaessig nach 24 h Messdaten, vorher blass als Vorschau. Die App muss dafuer nicht dauernd offen sein.</li>
+        <li><b>Gasanzeige:</b> Der Sensor misst nur bis ca. 10 % (bei Kaelte ca. 11 %), darunter ist die Flasche praktisch leer; die Autarkie rechnet Gas deshalb bis 10 %. Bleibt der Wert 24 h gleich (Kaelte, Gas aus oder Sensor am Anschlag), erscheint ein Hinweis und die Autarkie rechnet nur mit der Batterie.</li>
+        <li><b>App-Aktualisierung:</b> Neue Versionen laedt die App automatisch beim naechsten Oeffnen oder Neuladen der Seite; Kacheln und Geraetezuordnungen bleiben dabei erhalten.</li>
       </ul>
+      <button class="action edit-start" id="edit-start" type="button">Dashboard bearbeiten</button>
     </details>
     </div>
-    <section aria-label="Versorgungsuebersicht"><div class="cards"></div></section>
-    <button class="add-display" id="add-display" type="button" aria-haspopup="dialog"><span aria-hidden="true">+</span> Anzeige hinzufuegen</button>
+    <div class="edit-bar" id="edit-bar" role="status" hidden><span>Kacheln ziehen zum Verschieben, &times; zum Entfernen.</span><label class="theme-switch"><input type="checkbox" id="dark-mode" role="switch">Dunkel</label><button class="action" id="edit-done" type="button">Fertig</button></div>
+    <section aria-label="Versorgungsuebersicht"><div class="cards">
+      <button class="add-display" id="add-display" type="button" aria-haspopup="dialog" hidden><span aria-hidden="true">+</span> Anzeige hinzufuegen</button>
+    </div></section>
+    <p class="notice" id="heater-hint" role="status" hidden>Kurzbefehl &bdquo;Truma oeffnen&ldquo; in der Kurzbefehle-App anlegen (Aktion: App oeffnen &rarr; Truma iNet System).</p>
     <p class="error" id="display-error" role="status" hidden></p>
     <noscript><p class="notice">JavaScript ist deaktiviert. Dashboard und Bluetooth benoetigen JavaScript.</p></noscript>
-    <footer>LS Dashboard v1.2-Entwurf - Keine Hersteller App</footer>
+    <footer>LS Dashboard v1.3 - Keine Hersteller App</footer>
   </main>
   <template id="card-template">
     <article class="card">
       <div class="card-top"><span class="status" role="status">Nicht eingerichtet</span></div>
       <h3></h3><p class="device"></p><div class="reading"></div>
       <p class="low-warning" role="status" hidden>Fuellstand unter 20 %</p>
+      <p class="stall-warning" role="status" hidden>Seit 24 h unveraendert</p>
       <div class="card-footer">
         <p class="updated">Noch keine Messung</p>
         <button class="bluetooth-button" type="button" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 20 24"><path d="m4 6 12 12-6 5V1l6 5L4 18"/></svg>Geraet</button>
         <button class="remove-display" type="button" title="Anzeige entfernen">&times;</button>
       </div>
+    </article>
+  </template>
+  <template id="heater-template">
+    <article class="card heater">
+      <a class="heater-link" href="shortcuts://run-shortcut?name=Truma%20oeffnen">
+        <h3></h3><span class="device">Truma App oeffnen</span>
+        <span class="reading"><span class="measurement-visual" aria-hidden="true"><svg viewBox="0 0 60 72">
+          <path class="vessel" d="M30 4c3 12 17 20 17 39a17 17 0 0 1-34 0c0-9 5-15 8-22 3 5 4 9 6 11 3-9 1-18 3-28Z" stroke-linejoin="round"/>
+          <path class="level" d="M30 37c3 7 9 10 9 18a9 9 0 0 1-18 0c0-8 6-11 9-18Z"/>
+        </svg></span>Oeffnen &rsaquo;</span>
+      </a>
+      <button class="remove-display" type="button" title="Anzeige entfernen">&times;</button>
     </article>
   </template>
   <template id="visual-gas">
@@ -217,6 +321,20 @@
       <text class="unknown" data-unknown x="28" y="54">?</text>
     </svg>
   </template>
+  <template id="visual-autarky">
+    <svg viewBox="0 0 60 72" aria-hidden="true">
+      <path class="outline" d="M13 6h34M13 66h34"/>
+      <path class="vessel" d="M18 8c0 14 8 22 12 28 4-6 12-14 12-28Z"/>
+      <path class="vessel" d="M18 64c0-14 8-22 12-28 4 6 12 14 12 28Z"/>
+      <svg x="19" y="9" width="22" height="26" viewBox="0 0 22 26" overflow="hidden">
+        <!-- The id is made unique per card when the template is cloned. -->
+        <clipPath id="autarky-sand"><path d="M0 0h22c0 12-7 20-11 26C7 20 0 12 0 0Z"/></clipPath>
+        <rect class="level" data-level x="0" y="26" width="22" height="0" clip-path="url(#autarky-sand)"/>
+      </svg>
+      <path class="level" d="M22 63c2-6 5-9 8-10 3 1 6 4 8 10Z"/>
+      <text class="unknown" data-unknown x="30" y="28">?</text>
+    </svg>
+  </template>
   <dialog id="device-dialog" aria-labelledby="device-dialog-title">
     <h2 id="device-dialog-title">Bluetooth-Geraet</h2>
     <p id="device-state" role="status"></p>
@@ -234,10 +352,21 @@
   <dialog id="add-dialog" aria-labelledby="add-dialog-title">
     <h2 id="add-dialog-title">Anzeige hinzufuegen</h2>
     <form id="display-form" class="display-form">
-      <label>Art der Anzeige<select id="display-type"><option value="gas">Gasflasche</option><option value="battery">Batterie</option><option value="temperature">Temperatur (ueber Snettbox)</option><option value="solar">Solar</option></select></label>
+      <label>Art der Anzeige<select id="display-type"><option value="gas">Gasflasche</option><option value="battery">Batterie</option><option value="temperature">Temperatur (ueber Snettbox)</option><option value="solar">Solar</option><option value="autarky">Autarkie (aus Gas + Batterie)</option><option value="heater">Heizung (Truma App oeffnen)</option></select></label>
       <label>Name<input id="display-name" required maxlength="32" placeholder="z. B. Gasflasche 2" autocomplete="off"></label>
       <button class="action" type="submit">Hinzufuegen</button>
       <button class="action" id="cancel-display" type="button">Abbrechen</button>
+    </form>
+  </dialog>
+  <dialog id="brand-dialog" aria-labelledby="brand-dialog-title">
+    <h2 id="brand-dialog-title">Marke</h2>
+    <form method="dialog" class="display-form">
+      <label>Marke<select id="brand-select"><option value="">Keine</option><option value="Sunlight">Sunlight</option><option value="Hymer">Hymer</option><option value="Carthago">Carthago</option><option value="Malibu">Malibu</option></select></label>
+      <label>Eigenes Logo (optional)<input type="file" id="brand-file" accept="image/*"></label>
+      <p class="small-note">Das Bild wird verkleinert und nur in diesem Browser gespeichert, nicht online. Ohne Bild erscheint der Markenname als Schriftzug.</p>
+      <p class="error" id="brand-error" role="status" hidden></p>
+      <button class="action" id="brand-logo-remove" type="button">Eigenes Logo entfernen</button>
+      <button class="action">Fertig</button>
     </form>
   </dialog>
   <script>
@@ -245,7 +374,7 @@
 function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   const visual = card.querySelector(".measurement-visual");
   const known = typeof value === "number" && Number.isFinite(value) && (type === "temperature" || (value >= 0 &&
-    (type === "solar" ? Number.isFinite(solarMaximum) && solarMaximum > 0 : value <= 100)));
+    (type === "solar" ? Number.isFinite(solarMaximum) && solarMaximum > 0 : type === "autarky" || value <= 100)));
   const low = known && (type === "gas" || type === "battery") && value < 20;
   card.classList.toggle("is-low", low);
   card.querySelector(".low-warning").hidden = !low;
@@ -253,6 +382,7 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   visual.setAttribute("aria-label", !known ? "Noch kein verifizierter Messwert" :
     type === "solar" ? "Solarleistung: " + value.toLocaleString("de-DE") + " Watt" :
     type === "temperature" ? "Temperatur: " + value.toLocaleString("de-DE") + " Grad Celsius" :
+    type === "autarky" ? "Autarkie: " + (value >= 7 ? "7 Tage oder mehr" : value.toLocaleString("de-DE", {maximumFractionDigits:1}) + " Tage") :
     "Fuellstand: " + value.toLocaleString("de-DE") + " Prozent");
   visual.querySelector("[data-unknown]").style.display = known ? "none" : "";
   if (type === "solar") {
@@ -261,9 +391,10 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     sun.setAttribute("transform", "scale(" + (known ? 0.4 + 0.6 * ratio : 0.55) + ")");
     sun.style.display = known && value === 0 ? "none" : "";
   } else {
-    const height = {gas:45, battery:48, temperature:42}[type];
-    // The thermometer scale spans -10 to 50 deg C.
-    const percent = type === "temperature" ? Math.min(Math.max((value + 10) / 60 * 100, 0), 100) : value;
+    const height = {gas:45, battery:48, temperature:42, autarky:26}[type];
+    // The thermometer scale spans -10 to 50 deg C; the hourglass is full at 7 days.
+    const percent = type === "temperature" ? Math.min(Math.max((value + 10) / 60 * 100, 0), 100)
+      : type === "autarky" ? Math.min(value / 7 * 100, 100) : value;
     const filled = known ? height * percent / 100 : 0;
     const level = visual.querySelector("[data-level]");
     level.setAttribute("y", String(height - filled));
@@ -327,8 +458,8 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
 })();
 (() => {
   const $ = id => document.getElementById(id);
-  const types = ["gas", "battery", "temperature", "solar"];
-  const brands = {gas:"Gasolina", battery:"Snettbox", temperature:"Snettbox / 12-V-Seite", solar:"Dometic SC330"};
+  const types = ["gas", "battery", "temperature", "solar", "heater", "autarky"];
+  const brands = {gas:"Gasolina", battery:"Snettbox", temperature:"Snettbox / 12-V-Seite", solar:"Dometic SC330", autarky:"aus Gas + Batterie"};
   const storageKey = "campblick.displays.v1";
   const unnamed = "Unbenanntes Bluetooth-Geraet";
   // Snettbox streams CR-terminated JSON over the Microchip transparent UART service (verified on device FW 1.18).
@@ -383,9 +514,11 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   try {
     const stored = localStorage.getItem(storageKey);
     const temperatureCard = {id:"default-temperature", type:"temperature", name:"Temperatur"};
+    const heaterCard = {id:"default-heater", type:"heater", name:"Heizung"};
+    const autarkyCard = {id:"default-autarky", type:"autarky", name:"Autarkie"};
     if (stored === null) {
       save([{id:"default-gas", type:"gas", name:"Gas"}, {id:"default-battery", type:"battery", name:"Batterie"},
-        temperatureCard, {id:"default-solar", type:"solar", name:"Solar"}]);
+        temperatureCard, {id:"default-solar", type:"solar", name:"Solar"}, autarkyCard, heaterCard]);
     } else {
       const parsed = JSON.parse(stored);
       if (!Array.isArray(parsed) || !parsed.every(validDisplay) || new Set(parsed.map(item => item.id)).size !== parsed.length) {
@@ -399,8 +532,19 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
         next.splice(battery < 0 ? next.length : battery + 1, 0, temperatureCard);
         save(next);
       }
+      if (!localStorage.getItem("campblick.heaterAdded") && !displays.some(item => item.type === "heater")) {
+        save([...displays, heaterCard]);
+      }
+      if (!localStorage.getItem("campblick.autarkyAdded") && !displays.some(item => item.type === "autarky")) {
+        const next = [...displays];
+        const heater = next.findIndex(item => item.type === "heater");
+        next.splice(heater < 0 ? next.length : heater, 0, autarkyCard);
+        save(next);
+      }
     }
     localStorage.setItem("campblick.temperatureAdded", "1");
+    localStorage.setItem("campblick.heaterAdded", "1");
+    localStorage.setItem("campblick.autarkyAdded", "1");
   } catch (error) {
     storageValid = false;
     report("Anzeigen konnten nicht geladen werden: " + errorText(error) + ". Gespeicherte Daten wurden nicht ueberschrieben.");
@@ -445,9 +589,114 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   function refreshTemperature() {
     for (const state of states.values()) if (state.display.type === "temperature") renderTemperature(state);
   }
+  // Level history of gas and battery for the autarky estimate; stays in this browser for 7 days. The app does not
+  // have to run all the time: the net change between two readings a day apart is enough.
+  const historyKey = "campblick.history.v1";
+  const hour = 3600000;
+  let history = {};
+  try { history = JSON.parse(localStorage.getItem(historyKey) || "{}") || {}; } catch { history = {}; }
+  function recordLevel(display, level) {
+    const now = Date.now();
+    let points = Array.isArray(history[display.id]) ? history[display.id] : [];
+    const last = points[points.length - 1];
+    // A clearly higher gas level means a new or refilled bottle: its history starts over.
+    if (last && display.type === "gas" && level - last[1] >= 15) points = [];
+    else if (last && now - last[0] < hour / 6 && Math.abs(level - last[1]) < 2) return;
+    points = points.filter(point => now - point[0] < 7 * 24 * hour);
+    points.push([now, level]);
+    history[display.id] = points.slice(-1500);
+    try { localStorage.setItem(historyKey, JSON.stringify(history)); } catch { /* estimate then only for this session */ }
+  }
+  // Net consumption in % per day over the last 24 to 48 hours of readings (solar charging is included for the battery).
+  function consumption(id) {
+    const points = history[id] || [];
+    if (!points.length) return null;
+    const last = points[points.length - 1];
+    const first = points.find(point => last[0] - point[0] <= 48 * hour);
+    const hours = (last[0] - first[0]) / hour;
+    return {hours, level:last[1], perDay:hours >= 3 ? (first[1] - last[1]) / hours * 24 : null};
+  }
+  // The gas sensor cannot measure below about 10 %; the bottle is practically empty there (switch-over in the van).
+  const gasReserve = 10;
+  // Hours for which the level has stayed within +-1 point up to the latest reading.
+  function unchangedHours(id) {
+    const points = history[id] || [];
+    if (points.length < 2) return 0;
+    const last = points[points.length - 1];
+    let since = last[0];
+    for (let index = points.length - 1; index >= 0 && Math.abs(points[index][1] - last[1]) <= 1; index--) since = points[index][0];
+    return (last[0] - since) / hour;
+  }
+  function formatDuration(days) {
+    if (days === Infinity) return ["\u221e", ""];
+    if (days >= 100) return ["99+", "Tage"];
+    if (days >= 2) return [days.toLocaleString("de-DE", {maximumFractionDigits:1}), "Tage"];
+    return [String(Math.round(days * 24)), "Std."];
+  }
+  function renderAutarky(state) {
+    const card = state.card;
+    card.querySelector(".device").textContent = brands.autarky;
+    const sources = [["gas", "Gas"], ["battery", "Batterie"]].map(([type, label]) => {
+      const display = displays.find(item => item.type === type);
+      if (!display) return null;
+      const data = consumption(display.id) || {hours:0, level:null, perDay:null};
+      const level = states.get(display.id)?.values?.level ?? data.level;
+      // A gas reading frozen for a day is not "no consumption": cold, gas off or the sensor at its lower limit.
+      const stalled = type === "gas" && level !== null && unchangedHours(display.id) >= 24;
+      const reserve = type === "gas" ? gasReserve : 0;
+      // Below 0.5 % per day there is no measurable consumption (or the battery is charged more than used).
+      const days = stalled || data.perDay === null || level === null ? null
+        : data.perDay > 0.5 ? Math.max(level - reserve, 0) / data.perDay : Infinity;
+      return {...data, label, days, stalled, empty:stalled && level <= gasReserve + 2};
+    });
+    const rows = card.querySelectorAll("dd");
+    sources.forEach((source, index) => {
+      rows[index].textContent = !source ? "keine Anzeige" : source.empty ? "leer?" : source.stalled ? "unveraendert" :
+        source.perDay === null ? "lernt" :
+        source.perDay < -0.5 ? "+" + Math.abs(source.perDay).toLocaleString("de-DE", {maximumFractionDigits:1}) + " %/Tag" :
+        source.perDay <= 0.5 ? "kein Verbrauch" :
+        source.perDay.toLocaleString("de-DE", {maximumFractionDigits:1}) + " %/Tag";
+    });
+    const gasCheck = sources[0]?.stalled;
+    // Gas present but not part of the estimate (frozen or still learning): the value is shown greyed out.
+    const gasUnsure = !!sources[0] && sources[0].days === null;
+    card.classList.toggle("is-warn", !!gasCheck);
+    const known = sources.filter(source => source && source.days !== null);
+    const value = card.querySelector(".reading-value");
+    if (!known.length) {
+      const hours = Math.max(0, ...sources.filter(Boolean).map(source => source.hours));
+      value.textContent = "\u2014";
+      renderMeasurementVisual(card, "autarky", null);
+      card.classList.remove("is-stale");
+      card.querySelector(".status").textContent = gasCheck ? (sources[0].empty ? "Gas vermutlich leer" : "Gas pruefen (unveraendert)")
+        : sources.some(Boolean) ? "Lernt noch" : "Gas oder Batterie anlegen";
+      card.querySelector(".updated").textContent = hours ? "Lernzeit: " + Math.floor(hours) + " von 24 h" : "Noch keine Messdaten";
+      return;
+    }
+    const limit = known.reduce((low, source) => source.days < low.days ? source : low);
+    const hours = Math.min(...known.map(source => source.hours));
+    const ready = hours >= 24;
+    const [number, unit] = formatDuration(limit.days);
+    const unitLabel = document.createElement("span");
+    unitLabel.className = "unit";
+    unitLabel.textContent = unit;
+    value.replaceChildren(number, unitLabel);
+    renderMeasurementVisual(card, "autarky", Math.min(limit.days, 7));
+    card.classList.toggle("is-stale", !ready || gasUnsure);
+    card.querySelector(".status").textContent = gasCheck ? (sources[0].empty ? "Gas vermutlich leer" : "Gas pruefen, nur Batterie")
+      : gasUnsure ? "Gas lernt noch, nur Batterie"
+      : !ready ? "Vorlaeufig, lernt noch"
+      : limit.days === Infinity ? "Kein Verbrauch messbar" : limit.label + " begrenzt";
+    card.querySelector(".updated").textContent = ready ? "Basis: " + Math.round(hours) + " h Messdaten"
+      : "Lernzeit: " + Math.floor(hours) + " von 24 h";
+  }
+  function refreshAutarky() {
+    for (const state of states.values()) if (state.display.type === "autarky") renderAutarky(state);
+  }
   function update(state, status = state.status) {
     updateCamper();
     if (state.display.type === "temperature") { renderTemperature(state); return; }
+    if (state.display.type === "autarky") { renderAutarky(state); return; }
     if (state.display.type === "battery") refreshTemperature();
     const isConnected = connected(state);
     state.status = status;
@@ -515,6 +764,13 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     const power = state.values?.power ?? null;
     state.card.querySelector(".reading-value").textContent = level === null ? "\u2014" : level.toLocaleString("de-DE") + " %";
     renderMeasurementVisual(state.card, state.display.type, level);
+    if (state.display.type === "gas") {
+      // The sensor reading stops at about 10 % (11 % in the cold); a value frozen for a day is flagged.
+      const stalled = level !== null && unchangedHours(state.display.id) >= 24;
+      const empty = stalled && level <= gasReserve + 2;
+      state.card.querySelector(".low-warning").textContent = empty ? "Gas vermutlich leer/umgeschaltet" : "Fuellstand unter 20 %";
+      state.card.querySelector(".stall-warning").hidden = !stalled || level < 20;
+    }
     const powerOutput = state.card.querySelector("dd");
     if (powerOutput) {
       // Snettbox reports negative battery power while charging (verified against rising SoC/voltage and the app).
@@ -528,8 +784,12 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   }
   function showValues(state, values) {
     state.values = {...values, time:Date.now()};
+    const tracked = values.level !== undefined && (state.display.type === "gas" || state.display.type === "battery");
+    // Recorded first so the gas tile can already judge the new reading against its history.
+    if (tracked) recordLevel(state.display, values.level);
     renderValues(state);
     update(state);
+    if (tracked) refreshAutarky();
   }
   function applySnettbox(state, text) {
     let message;
@@ -647,8 +907,35 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
       }
     }, state.retries * 3000);
   }
+  // The Truma iNet Box is not reachable via Web Bluetooth, so the heater tile only opens the Truma app through an
+  // iOS shortcut. It has no Bluetooth state and is kept out of `states`. The plain link keeps the tap a user action;
+  // if the page is still in front afterwards, the shortcut could not be opened and a setup hint is shown.
+  let heaterTimer = null;
+  function hideHeaterHint() { clearTimeout(heaterTimer); $("heater-hint").hidden = true; }
+  function addHeater(display) {
+    const card = $("heater-template").content.firstElementChild.cloneNode(true);
+    card.dataset.id = display.id;
+    card.querySelector("h3").textContent = display.name;
+    card.querySelector(".heater-link").setAttribute("aria-label", display.name + ": Truma App oeffnen");
+    card.querySelector(".heater-link").addEventListener("click", () => {
+      clearTimeout(heaterTimer);
+      heaterTimer = setTimeout(() => { if (!document.hidden) $("heater-hint").hidden = false; }, 2500);
+    });
+    const remove = card.querySelector(".remove-display");
+    remove.setAttribute("aria-label", display.name + ": Anzeige entfernen");
+    remove.addEventListener("click", () => {
+      if (!confirm('Anzeige "' + display.name + '" wirklich entfernen?')) return;
+      if (!save(displays.filter(item => item.id !== display.id))) return;
+      card.remove();
+      if (!document.querySelector(".heater")) hideHeaterHint();
+      $("add-display").focus();
+    });
+    $("add-display").before(card);
+  }
   function addCard(display) {
+    if (display.type === "heater") { addHeater(display); return; }
     const card = $("card-template").content.firstElementChild.cloneNode(true);
+    card.dataset.id = display.id;
     card.classList.add(display.type);
     card.querySelector("h3").textContent = display.name;
     const value = document.createElement("span");
@@ -667,16 +954,18 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     visual.append(art);
     card.querySelector(".reading").replaceChildren(visual, value);
     renderMeasurementVisual(card, display.type, null);
-    const detail = {battery:"Netto-Lade-/Entladeleistung", temperature:"Einzelwerte (Tc / T12 / T34)"}[display.type];
-    if (detail) {
-      const row = document.createElement("div");
-      const dt = document.createElement("dt");
-      dt.textContent = detail;
-      const dd = document.createElement("dd");
-      dd.textContent = "\u2014";
-      row.append(dt, dd);
+    const details = {battery:["Leistung"], temperature:["Tc / T12 / T34"], autarky:["Gas", "Batterie"]}[display.type];
+    if (details) {
       const dl = document.createElement("dl");
-      dl.append(row);
+      for (const detail of details) {
+        const row = document.createElement("div");
+        const dt = document.createElement("dt");
+        dt.textContent = detail;
+        const dd = document.createElement("dd");
+        dd.textContent = "\u2014";
+        row.append(dt, dd);
+        dl.append(row);
+      }
       card.querySelector(".card-footer").before(dl);
     }
     const state = {display, card, device:null, busy:false, operation:0, retries:0, retryTimer:null, live:null, values:null,
@@ -688,7 +977,7 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     };
     states.set(display.id, state);
     const button = card.querySelector(".bluetooth-button");
-    button.hidden = display.type === "temperature";
+    button.hidden = display.type === "temperature" || display.type === "autarky";
     button.setAttribute("aria-label", "Bluetooth-Geraet fuer " + display.name + " verwalten");
     button.addEventListener("click", () => {
       selectedId = display.id;
@@ -707,10 +996,11 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
       states.delete(display.id);
       updateCamper();
       refreshTemperature();
+      refreshAutarky();
       card.remove();
       $("add-display").focus();
     });
-    document.querySelector(".cards").append(card);
+    $("add-display").before(card);
     update(state);
   }
   function showDiagnosis(key, text) {
@@ -848,16 +1138,141 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   });
   const camperName = $("camper-name");
   const nameError = text => { $("name-error").textContent = text; $("name-error").hidden = false; };
-  try { camperName.value = localStorage.getItem("campblick.camperName") || "FIETE"; }
+  let savedName = "Name";
+  try { savedName = localStorage.getItem("campblick.camperName") || "Name"; }
   catch (error) { nameError("Name nicht geladen: " + errorText(error)); }
+  camperName.value = savedName;
   camperName.addEventListener("change", () => {
     const name = camperName.value.trim();
-    if (!name) { nameError("Bitte einen Namen eintragen."); return; }
+    // An emptied field falls back to the last saved name instead of leaving the header blank.
+    if (!name) { camperName.value = savedName; return; }
     try {
-      localStorage.setItem("campblick.camperName", name); camperName.value = name; $("name-error").hidden = true;
+      localStorage.setItem("campblick.camperName", name); savedName = name; camperName.value = name; $("name-error").hidden = true;
     } catch (error) { nameError("Name nicht gespeichert: " + errorText(error)); }
   });
   camperName.addEventListener("keydown", event => { if (event.key === "Enter") camperName.blur(); });
+  // Vehicle brand under the name: plain text, or a logo image the user picks; the image stays in this browser only
+  // (no manufacturer logos are shipped with the app).
+  const brandKey = "campblick.brand";
+  const logoKey = name => "campblick.brandLogo." + name.toLowerCase();
+  const brandError = text => { $("brand-error").textContent = text; $("brand-error").hidden = !text; };
+  function renderBrand() {
+    let name = "";
+    let logo = null;
+    try {
+      name = localStorage.getItem(brandKey) || "";
+      logo = name ? localStorage.getItem(logoKey(name)) : null;
+    } catch (error) { brandError("Marke nicht geladen: " + errorText(error)); }
+    const button = $("camper-brand");
+    button.replaceChildren();
+    button.classList.toggle("is-empty", !name);
+    button.classList.toggle("is-text", !!name && !logo);
+    if (logo) {
+      const image = new Image();
+      image.alt = name;
+      // Square-ish logos (symbols) are shown a bit larger together with the brand name.
+      image.onload = () => {
+        if (image.naturalWidth / image.naturalHeight > 1.8 || button.querySelector("span")) return;
+        const label = document.createElement("span");
+        label.textContent = name;
+        button.classList.add("is-icon");
+        button.append(label);
+      };
+      button.classList.remove("is-icon");
+      image.src = logo;
+      button.append(image);
+    } else { button.classList.remove("is-icon"); button.textContent = name || "Marke waehlen"; }
+    button.setAttribute("aria-label", name ? "Marke " + name + " aendern" : "Marke waehlen");
+    $("brand-select").value = name;
+    $("brand-file").disabled = !name;
+    $("brand-logo-remove").disabled = !logo;
+  }
+  $("camper-brand").addEventListener("click", () => {
+    // The brand is chosen in edit mode only (the button is inert and the placeholder hidden otherwise).
+    if (!editing) return;
+    brandError(""); renderBrand(); $("brand-dialog").showModal();
+  });
+  // Makes a white background around a logo transparent so it also fits the dark mode. Only white that is connected
+  // to the image border is removed, so white parts inside the logo stay.
+  function clearOuterWhite(context, width, height) {
+    const data = context.getImageData(0, 0, width, height);
+    const pixels = data.data;
+    const white = pixel => pixels[pixel * 4] > 225 && pixels[pixel * 4 + 1] > 225 && pixels[pixel * 4 + 2] > 225;
+    const seen = new Uint8Array(width * height);
+    const stack = [];
+    for (let x = 0; x < width; x++) stack.push(x, (height - 1) * width + x);
+    for (let y = 0; y < height; y++) stack.push(y * width, y * width + width - 1);
+    while (stack.length) {
+      const pixel = stack.pop();
+      if (seen[pixel]) continue;
+      seen[pixel] = 1;
+      if (!white(pixel)) continue;
+      pixels[pixel * 4 + 3] = 0;
+      const x = pixel % width;
+      if (x > 0) stack.push(pixel - 1);
+      if (x < width - 1) stack.push(pixel + 1);
+      if (pixel >= width) stack.push(pixel - width);
+      if (pixel < width * (height - 1)) stack.push(pixel + width);
+    }
+    context.putImageData(data, 0, 0);
+  }
+  // Cuts away empty (transparent) margins so the logo uses the available height.
+  function trimTransparent(canvas) {
+    const {width, height} = canvas;
+    const pixels = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+    let left = width, right = -1, top = height, bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (pixels[(y * width + x) * 4 + 3] < 16) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+    if (right < 0) return canvas;
+    const result = document.createElement("canvas");
+    result.width = right - left + 1;
+    result.height = bottom - top + 1;
+    result.getContext("2d").drawImage(canvas, left, top, result.width, result.height, 0, 0, result.width, result.height);
+    return result;
+  }
+  $("brand-select").addEventListener("change", () => {
+    try { localStorage.setItem(brandKey, $("brand-select").value); brandError(""); }
+    catch (error) { brandError("Marke nicht gespeichert: " + errorText(error)); }
+    renderBrand();
+  });
+  $("brand-file").addEventListener("change", () => {
+    const file = $("brand-file").files[0];
+    const name = $("brand-select").value;
+    if (!file || !name) return;
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      // Scaled down so the stored image stays small (localStorage holds only a few MB).
+      const scale = Math.min(1, 480 / image.width, 160 / image.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const context = canvas.getContext("2d", {willReadFrequently:true});
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      clearOuterWhite(context, canvas.width, canvas.height);
+      const trimmed = trimTransparent(canvas);
+      URL.revokeObjectURL(url);
+      try { localStorage.setItem(logoKey(name), trimmed.toDataURL("image/png")); brandError(""); }
+      catch (error) { brandError("Logo nicht gespeichert: " + errorText(error)); }
+      $("brand-file").value = "";
+      renderBrand();
+    };
+    image.onerror = () => { URL.revokeObjectURL(url); brandError("Bild konnte nicht gelesen werden."); };
+    image.src = url;
+  });
+  $("brand-logo-remove").addEventListener("click", () => {
+    const name = $("brand-select").value;
+    try { if (name) localStorage.removeItem(logoKey(name)); } catch (error) { brandError("Logo nicht entfernt: " + errorText(error)); }
+    renderBrand();
+  });
+  renderBrand();
   $("add-display").addEventListener("click", () => {
     $("display-form").reset(); $("display-name").setCustomValidity(""); $("add-dialog").showModal();
   });
@@ -871,6 +1286,129 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     if (save([...displays, display])) { addCard(display); $("add-dialog").close(); }
   });
   displays.forEach(addCard);
+  // Edit mode (like the iOS home screen): a long press on a tile starts it and can be dragged on directly;
+  // tiles are reordered by dragging, removed with x, added with the + tile. Outside edit mode nothing can be changed.
+  const cards = document.querySelector(".cards");
+  let editing = false;
+  let press = null;
+  let drag = null;
+  let suppressUntil = 0;
+  function setEditing(on) {
+    editing = on;
+    cards.classList.toggle("is-editing", on);
+    document.body.classList.toggle("is-editing", on);
+    $("edit-bar").hidden = !on;
+    $("add-display").hidden = !on;
+    // The name is only editable in edit mode; leaving it saves a pending change (blur fires "change").
+    camperName.readOnly = !on;
+    if (!on && document.activeElement === camperName) camperName.blur();
+    if (on) hideHeaterHint();
+  }
+  function cancelPress() {
+    if (press) clearTimeout(press.timer);
+    press = null;
+  }
+  function startDrag(tile, pointerId, x, y) {
+    const rect = tile.getBoundingClientRect();
+    drag = {tile, pointerId, x, y, grabX:x - rect.left, grabY:y - rect.top, moved:false};
+  }
+  function moveDrag(x, y) {
+    const tile = drag.tile;
+    tile.style.transform = "";
+    // The dragged tile ignores pointer events, so this finds the tile underneath the finger.
+    const over = document.elementFromPoint(x, y)?.closest(".card, .add-display");
+    if (over && over !== tile && cards.contains(over)) {
+      const items = [...cards.children];
+      if (over.id === "add-display" || items.indexOf(over) < items.indexOf(tile)) over.before(tile);
+      else over.after(tile);
+    }
+    const rect = tile.getBoundingClientRect();
+    tile.style.transform = "translate(" + (x - drag.grabX - rect.left) + "px," + (y - drag.grabY - rect.top) + "px)";
+  }
+  function saveOrder() {
+    const ids = [...cards.querySelectorAll(":scope > [data-id]")].map(tile => tile.dataset.id);
+    const next = ids.map(id => displays.find(item => item.id === id)).filter(Boolean);
+    if (next.length === displays.length) save(next);
+  }
+  function endDrag() {
+    if (!drag) return;
+    const {tile, moved} = drag;
+    drag = null;
+    tile.classList.remove("is-dragging");
+    tile.style.transform = "";
+    if (moved) { suppressUntil = Date.now() + 500; saveOrder(); }
+  }
+  cards.addEventListener("pointerdown", event => {
+    if (event.button > 0 || press || drag) return;
+    const tile = event.target.closest(".card");
+    if (!tile || event.target.closest(".remove-display")) return;
+    if (editing) { startDrag(tile, event.pointerId, event.clientX, event.clientY); return; }
+    const pointerId = event.pointerId;
+    press = {pointerId, x:event.clientX, y:event.clientY, cx:event.clientX, cy:event.clientY, timer:setTimeout(() => {
+      const {cx, cy} = press;
+      press = null;
+      setEditing(true);
+      suppressUntil = Date.now() + 800;
+      navigator.vibrate?.(15);
+      startDrag(tile, pointerId, cx, cy);
+    }, 550)};
+  });
+  addEventListener("pointermove", event => {
+    if (press && event.pointerId === press.pointerId) {
+      press.cx = event.clientX;
+      press.cy = event.clientY;
+      if (Math.hypot(press.cx - press.x, press.cy - press.y) > 10) cancelPress();
+      return;
+    }
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+      drag.moved = true;
+      drag.tile.classList.add("is-dragging");
+    }
+    moveDrag(event.clientX, event.clientY);
+  });
+  const endPointer = event => {
+    if (press && event.pointerId === press.pointerId) cancelPress();
+    if (drag && event.pointerId === drag.pointerId) endDrag();
+  };
+  addEventListener("pointerup", endPointer);
+  addEventListener("pointercancel", endPointer);
+  // Keeps iOS from scrolling the page while a tile is held after the long press.
+  document.addEventListener("touchmove", event => { if (drag) event.preventDefault(); }, {passive:false});
+  cards.addEventListener("contextmenu", event => event.preventDefault());
+  // No device dialog or Truma link from the release of a long press or while editing.
+  cards.addEventListener("click", event => {
+    const allowed = editing && event.target.closest(".remove-display, #add-display");
+    if (!allowed && (editing || Date.now() < suppressUntil)) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
+  $("edit-done").addEventListener("click", () => setEditing(false));
+  // The theme (dark by default) is already applied by a small script in <head> to avoid a flash; this switches and saves it.
+  const darkMode = $("dark-mode");
+  function applyTheme(dark) {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#111418" : "#f5f6f8";
+    darkMode.checked = dark;
+  }
+  applyTheme(document.documentElement.dataset.theme === "dark");
+  darkMode.addEventListener("change", () => {
+    applyTheme(darkMode.checked);
+    try { localStorage.setItem("campblick.theme", darkMode.checked ? "dark" : "light"); }
+    catch (error) { report("Darstellung nicht gespeichert: " + errorText(error)); }
+  });
+  $("edit-start").addEventListener("click", event => {
+    event.stopPropagation();
+    $("hints").open = false;
+    setEditing(true);
+  });
+  document.addEventListener("click", event => {
+    // composedPath() still knows the tile when the x button has already removed it from the page.
+    const inside = event.composedPath().some(node => node === cards || node.id === "edit-bar" || node.id === "camper-brand" || node.id === "camper-name" || node.localName === "dialog");
+    if (editing && Date.now() >= suppressUntil && !inside) setEditing(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (editing && event.key === "Escape" && !document.querySelector("dialog[open]")) setEditing(false);
+  });
   async function connectAll(manual = false) {
     if (connectingAll) return;
     const status = $("quick-start-status");
@@ -941,6 +1479,8 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
       scrollTo(0, 0);
     }));
   });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) hideHeaterHint(); });
+  addEventListener("pagehide", hideHeaterHint);
   $("environment-status").textContent = !supported
     ? "Bluetooth ist in diesem Browser nicht verfuegbar. Bitte im Bluetooth Browser oeffnen."
     : "Bluetooth ist in diesem Browser verfuegbar.";

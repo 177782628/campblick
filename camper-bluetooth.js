@@ -2,7 +2,7 @@
 function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   const visual = card.querySelector(".measurement-visual");
   const known = typeof value === "number" && Number.isFinite(value) && (type === "temperature" || (value >= 0 &&
-    (type === "solar" ? Number.isFinite(solarMaximum) && solarMaximum > 0 : value <= 100)));
+    (type === "solar" ? Number.isFinite(solarMaximum) && solarMaximum > 0 : type === "autarky" || value <= 100)));
   const low = known && (type === "gas" || type === "battery") && value < 20;
   card.classList.toggle("is-low", low);
   card.querySelector(".low-warning").hidden = !low;
@@ -10,6 +10,7 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   visual.setAttribute("aria-label", !known ? "Noch kein verifizierter Messwert" :
     type === "solar" ? "Solarleistung: " + value.toLocaleString("de-DE") + " Watt" :
     type === "temperature" ? "Temperatur: " + value.toLocaleString("de-DE") + " Grad Celsius" :
+    type === "autarky" ? "Autarkie: " + (value >= 7 ? "7 Tage oder mehr" : value.toLocaleString("de-DE", {maximumFractionDigits:1}) + " Tage") :
     "Fuellstand: " + value.toLocaleString("de-DE") + " Prozent");
   visual.querySelector("[data-unknown]").style.display = known ? "none" : "";
   if (type === "solar") {
@@ -18,9 +19,10 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     sun.setAttribute("transform", "scale(" + (known ? 0.4 + 0.6 * ratio : 0.55) + ")");
     sun.style.display = known && value === 0 ? "none" : "";
   } else {
-    const height = {gas:45, battery:48, temperature:42}[type];
-    // The thermometer scale spans -10 to 50 deg C.
-    const percent = type === "temperature" ? Math.min(Math.max((value + 10) / 60 * 100, 0), 100) : value;
+    const height = {gas:45, battery:48, temperature:42, autarky:26}[type];
+    // The thermometer scale spans -10 to 50 deg C; the hourglass is full at 7 days.
+    const percent = type === "temperature" ? Math.min(Math.max((value + 10) / 60 * 100, 0), 100)
+      : type === "autarky" ? Math.min(value / 7 * 100, 100) : value;
     const filled = known ? height * percent / 100 : 0;
     const level = visual.querySelector("[data-level]");
     level.setAttribute("y", String(height - filled));
@@ -84,8 +86,8 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
 })();
 (() => {
   const $ = id => document.getElementById(id);
-  const types = ["gas", "battery", "temperature", "solar"];
-  const brands = {gas:"Gasolina", battery:"Snettbox", temperature:"Snettbox / 12-V-Seite", solar:"Dometic SC330"};
+  const types = ["gas", "battery", "temperature", "solar", "heater", "autarky"];
+  const brands = {gas:"Gasolina", battery:"Snettbox", temperature:"Snettbox / 12-V-Seite", solar:"Dometic SC330", autarky:"aus Gas + Batterie"};
   const storageKey = "campblick.displays.v1";
   const unnamed = "Unbenanntes Bluetooth-Geraet";
   // Snettbox streams CR-terminated JSON over the Microchip transparent UART service (verified on device FW 1.18).
@@ -140,9 +142,11 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   try {
     const stored = localStorage.getItem(storageKey);
     const temperatureCard = {id:"default-temperature", type:"temperature", name:"Temperatur"};
+    const heaterCard = {id:"default-heater", type:"heater", name:"Heizung"};
+    const autarkyCard = {id:"default-autarky", type:"autarky", name:"Autarkie"};
     if (stored === null) {
       save([{id:"default-gas", type:"gas", name:"Gas"}, {id:"default-battery", type:"battery", name:"Batterie"},
-        temperatureCard, {id:"default-solar", type:"solar", name:"Solar"}]);
+        temperatureCard, {id:"default-solar", type:"solar", name:"Solar"}, autarkyCard, heaterCard]);
     } else {
       const parsed = JSON.parse(stored);
       if (!Array.isArray(parsed) || !parsed.every(validDisplay) || new Set(parsed.map(item => item.id)).size !== parsed.length) {
@@ -156,8 +160,19 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
         next.splice(battery < 0 ? next.length : battery + 1, 0, temperatureCard);
         save(next);
       }
+      if (!localStorage.getItem("campblick.heaterAdded") && !displays.some(item => item.type === "heater")) {
+        save([...displays, heaterCard]);
+      }
+      if (!localStorage.getItem("campblick.autarkyAdded") && !displays.some(item => item.type === "autarky")) {
+        const next = [...displays];
+        const heater = next.findIndex(item => item.type === "heater");
+        next.splice(heater < 0 ? next.length : heater, 0, autarkyCard);
+        save(next);
+      }
     }
     localStorage.setItem("campblick.temperatureAdded", "1");
+    localStorage.setItem("campblick.heaterAdded", "1");
+    localStorage.setItem("campblick.autarkyAdded", "1");
   } catch (error) {
     storageValid = false;
     report("Anzeigen konnten nicht geladen werden: " + errorText(error) + ". Gespeicherte Daten wurden nicht ueberschrieben.");
@@ -202,9 +217,114 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   function refreshTemperature() {
     for (const state of states.values()) if (state.display.type === "temperature") renderTemperature(state);
   }
+  // Level history of gas and battery for the autarky estimate; stays in this browser for 7 days. The app does not
+  // have to run all the time: the net change between two readings a day apart is enough.
+  const historyKey = "campblick.history.v1";
+  const hour = 3600000;
+  let history = {};
+  try { history = JSON.parse(localStorage.getItem(historyKey) || "{}") || {}; } catch { history = {}; }
+  function recordLevel(display, level) {
+    const now = Date.now();
+    let points = Array.isArray(history[display.id]) ? history[display.id] : [];
+    const last = points[points.length - 1];
+    // A clearly higher gas level means a new or refilled bottle: its history starts over.
+    if (last && display.type === "gas" && level - last[1] >= 15) points = [];
+    else if (last && now - last[0] < hour / 6 && Math.abs(level - last[1]) < 2) return;
+    points = points.filter(point => now - point[0] < 7 * 24 * hour);
+    points.push([now, level]);
+    history[display.id] = points.slice(-1500);
+    try { localStorage.setItem(historyKey, JSON.stringify(history)); } catch { /* estimate then only for this session */ }
+  }
+  // Net consumption in % per day over the last 24 to 48 hours of readings (solar charging is included for the battery).
+  function consumption(id) {
+    const points = history[id] || [];
+    if (!points.length) return null;
+    const last = points[points.length - 1];
+    const first = points.find(point => last[0] - point[0] <= 48 * hour);
+    const hours = (last[0] - first[0]) / hour;
+    return {hours, level:last[1], perDay:hours >= 3 ? (first[1] - last[1]) / hours * 24 : null};
+  }
+  // The gas sensor cannot measure below about 10 %; the bottle is practically empty there (switch-over in the van).
+  const gasReserve = 10;
+  // Hours for which the level has stayed within +-1 point up to the latest reading.
+  function unchangedHours(id) {
+    const points = history[id] || [];
+    if (points.length < 2) return 0;
+    const last = points[points.length - 1];
+    let since = last[0];
+    for (let index = points.length - 1; index >= 0 && Math.abs(points[index][1] - last[1]) <= 1; index--) since = points[index][0];
+    return (last[0] - since) / hour;
+  }
+  function formatDuration(days) {
+    if (days === Infinity) return ["\u221e", ""];
+    if (days >= 100) return ["99+", "Tage"];
+    if (days >= 2) return [days.toLocaleString("de-DE", {maximumFractionDigits:1}), "Tage"];
+    return [String(Math.round(days * 24)), "Std."];
+  }
+  function renderAutarky(state) {
+    const card = state.card;
+    card.querySelector(".device").textContent = brands.autarky;
+    const sources = [["gas", "Gas"], ["battery", "Batterie"]].map(([type, label]) => {
+      const display = displays.find(item => item.type === type);
+      if (!display) return null;
+      const data = consumption(display.id) || {hours:0, level:null, perDay:null};
+      const level = states.get(display.id)?.values?.level ?? data.level;
+      // A gas reading frozen for a day is not "no consumption": cold, gas off or the sensor at its lower limit.
+      const stalled = type === "gas" && level !== null && unchangedHours(display.id) >= 24;
+      const reserve = type === "gas" ? gasReserve : 0;
+      // Below 0.5 % per day there is no measurable consumption (or the battery is charged more than used).
+      const days = stalled || data.perDay === null || level === null ? null
+        : data.perDay > 0.5 ? Math.max(level - reserve, 0) / data.perDay : Infinity;
+      return {...data, label, days, stalled, empty:stalled && level <= gasReserve + 2};
+    });
+    const rows = card.querySelectorAll("dd");
+    sources.forEach((source, index) => {
+      rows[index].textContent = !source ? "keine Anzeige" : source.empty ? "leer?" : source.stalled ? "unveraendert" :
+        source.perDay === null ? "lernt" :
+        source.perDay < -0.5 ? "+" + Math.abs(source.perDay).toLocaleString("de-DE", {maximumFractionDigits:1}) + " %/Tag" :
+        source.perDay <= 0.5 ? "kein Verbrauch" :
+        source.perDay.toLocaleString("de-DE", {maximumFractionDigits:1}) + " %/Tag";
+    });
+    const gasCheck = sources[0]?.stalled;
+    // Gas present but not part of the estimate (frozen or still learning): the value is shown greyed out.
+    const gasUnsure = !!sources[0] && sources[0].days === null;
+    card.classList.toggle("is-warn", !!gasCheck);
+    const known = sources.filter(source => source && source.days !== null);
+    const value = card.querySelector(".reading-value");
+    if (!known.length) {
+      const hours = Math.max(0, ...sources.filter(Boolean).map(source => source.hours));
+      value.textContent = "\u2014";
+      renderMeasurementVisual(card, "autarky", null);
+      card.classList.remove("is-stale");
+      card.querySelector(".status").textContent = gasCheck ? (sources[0].empty ? "Gas vermutlich leer" : "Gas pruefen (unveraendert)")
+        : sources.some(Boolean) ? "Lernt noch" : "Gas oder Batterie anlegen";
+      card.querySelector(".updated").textContent = hours ? "Lernzeit: " + Math.floor(hours) + " von 24 h" : "Noch keine Messdaten";
+      return;
+    }
+    const limit = known.reduce((low, source) => source.days < low.days ? source : low);
+    const hours = Math.min(...known.map(source => source.hours));
+    const ready = hours >= 24;
+    const [number, unit] = formatDuration(limit.days);
+    const unitLabel = document.createElement("span");
+    unitLabel.className = "unit";
+    unitLabel.textContent = unit;
+    value.replaceChildren(number, unitLabel);
+    renderMeasurementVisual(card, "autarky", Math.min(limit.days, 7));
+    card.classList.toggle("is-stale", !ready || gasUnsure);
+    card.querySelector(".status").textContent = gasCheck ? (sources[0].empty ? "Gas vermutlich leer" : "Gas pruefen, nur Batterie")
+      : gasUnsure ? "Gas lernt noch, nur Batterie"
+      : !ready ? "Vorlaeufig, lernt noch"
+      : limit.days === Infinity ? "Kein Verbrauch messbar" : limit.label + " begrenzt";
+    card.querySelector(".updated").textContent = ready ? "Basis: " + Math.round(hours) + " h Messdaten"
+      : "Lernzeit: " + Math.floor(hours) + " von 24 h";
+  }
+  function refreshAutarky() {
+    for (const state of states.values()) if (state.display.type === "autarky") renderAutarky(state);
+  }
   function update(state, status = state.status) {
     updateCamper();
     if (state.display.type === "temperature") { renderTemperature(state); return; }
+    if (state.display.type === "autarky") { renderAutarky(state); return; }
     if (state.display.type === "battery") refreshTemperature();
     const isConnected = connected(state);
     state.status = status;
@@ -272,6 +392,13 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     const power = state.values?.power ?? null;
     state.card.querySelector(".reading-value").textContent = level === null ? "\u2014" : level.toLocaleString("de-DE") + " %";
     renderMeasurementVisual(state.card, state.display.type, level);
+    if (state.display.type === "gas") {
+      // The sensor reading stops at about 10 % (11 % in the cold); a value frozen for a day is flagged.
+      const stalled = level !== null && unchangedHours(state.display.id) >= 24;
+      const empty = stalled && level <= gasReserve + 2;
+      state.card.querySelector(".low-warning").textContent = empty ? "Gas vermutlich leer/umgeschaltet" : "Fuellstand unter 20 %";
+      state.card.querySelector(".stall-warning").hidden = !stalled || level < 20;
+    }
     const powerOutput = state.card.querySelector("dd");
     if (powerOutput) {
       // Snettbox reports negative battery power while charging (verified against rising SoC/voltage and the app).
@@ -285,8 +412,12 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   }
   function showValues(state, values) {
     state.values = {...values, time:Date.now()};
+    const tracked = values.level !== undefined && (state.display.type === "gas" || state.display.type === "battery");
+    // Recorded first so the gas tile can already judge the new reading against its history.
+    if (tracked) recordLevel(state.display, values.level);
     renderValues(state);
     update(state);
+    if (tracked) refreshAutarky();
   }
   function applySnettbox(state, text) {
     let message;
@@ -404,8 +535,35 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
       }
     }, state.retries * 3000);
   }
+  // The Truma iNet Box is not reachable via Web Bluetooth, so the heater tile only opens the Truma app through an
+  // iOS shortcut. It has no Bluetooth state and is kept out of `states`. The plain link keeps the tap a user action;
+  // if the page is still in front afterwards, the shortcut could not be opened and a setup hint is shown.
+  let heaterTimer = null;
+  function hideHeaterHint() { clearTimeout(heaterTimer); $("heater-hint").hidden = true; }
+  function addHeater(display) {
+    const card = $("heater-template").content.firstElementChild.cloneNode(true);
+    card.dataset.id = display.id;
+    card.querySelector("h3").textContent = display.name;
+    card.querySelector(".heater-link").setAttribute("aria-label", display.name + ": Truma App oeffnen");
+    card.querySelector(".heater-link").addEventListener("click", () => {
+      clearTimeout(heaterTimer);
+      heaterTimer = setTimeout(() => { if (!document.hidden) $("heater-hint").hidden = false; }, 2500);
+    });
+    const remove = card.querySelector(".remove-display");
+    remove.setAttribute("aria-label", display.name + ": Anzeige entfernen");
+    remove.addEventListener("click", () => {
+      if (!confirm('Anzeige "' + display.name + '" wirklich entfernen?')) return;
+      if (!save(displays.filter(item => item.id !== display.id))) return;
+      card.remove();
+      if (!document.querySelector(".heater")) hideHeaterHint();
+      $("add-display").focus();
+    });
+    $("add-display").before(card);
+  }
   function addCard(display) {
+    if (display.type === "heater") { addHeater(display); return; }
     const card = $("card-template").content.firstElementChild.cloneNode(true);
+    card.dataset.id = display.id;
     card.classList.add(display.type);
     card.querySelector("h3").textContent = display.name;
     const value = document.createElement("span");
@@ -424,16 +582,18 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     visual.append(art);
     card.querySelector(".reading").replaceChildren(visual, value);
     renderMeasurementVisual(card, display.type, null);
-    const detail = {battery:"Netto-Lade-/Entladeleistung", temperature:"Einzelwerte (Tc / T12 / T34)"}[display.type];
-    if (detail) {
-      const row = document.createElement("div");
-      const dt = document.createElement("dt");
-      dt.textContent = detail;
-      const dd = document.createElement("dd");
-      dd.textContent = "\u2014";
-      row.append(dt, dd);
+    const details = {battery:["Leistung"], temperature:["Tc / T12 / T34"], autarky:["Gas", "Batterie"]}[display.type];
+    if (details) {
       const dl = document.createElement("dl");
-      dl.append(row);
+      for (const detail of details) {
+        const row = document.createElement("div");
+        const dt = document.createElement("dt");
+        dt.textContent = detail;
+        const dd = document.createElement("dd");
+        dd.textContent = "\u2014";
+        row.append(dt, dd);
+        dl.append(row);
+      }
       card.querySelector(".card-footer").before(dl);
     }
     const state = {display, card, device:null, busy:false, operation:0, retries:0, retryTimer:null, live:null, values:null,
@@ -445,7 +605,7 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     };
     states.set(display.id, state);
     const button = card.querySelector(".bluetooth-button");
-    button.hidden = display.type === "temperature";
+    button.hidden = display.type === "temperature" || display.type === "autarky";
     button.setAttribute("aria-label", "Bluetooth-Geraet fuer " + display.name + " verwalten");
     button.addEventListener("click", () => {
       selectedId = display.id;
@@ -464,10 +624,11 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
       states.delete(display.id);
       updateCamper();
       refreshTemperature();
+      refreshAutarky();
       card.remove();
       $("add-display").focus();
     });
-    document.querySelector(".cards").append(card);
+    $("add-display").before(card);
     update(state);
   }
   function showDiagnosis(key, text) {
@@ -605,16 +766,141 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
   });
   const camperName = $("camper-name");
   const nameError = text => { $("name-error").textContent = text; $("name-error").hidden = false; };
-  try { camperName.value = localStorage.getItem("campblick.camperName") || "FIETE"; }
+  let savedName = "Name";
+  try { savedName = localStorage.getItem("campblick.camperName") || "Name"; }
   catch (error) { nameError("Name nicht geladen: " + errorText(error)); }
+  camperName.value = savedName;
   camperName.addEventListener("change", () => {
     const name = camperName.value.trim();
-    if (!name) { nameError("Bitte einen Namen eintragen."); return; }
+    // An emptied field falls back to the last saved name instead of leaving the header blank.
+    if (!name) { camperName.value = savedName; return; }
     try {
-      localStorage.setItem("campblick.camperName", name); camperName.value = name; $("name-error").hidden = true;
+      localStorage.setItem("campblick.camperName", name); savedName = name; camperName.value = name; $("name-error").hidden = true;
     } catch (error) { nameError("Name nicht gespeichert: " + errorText(error)); }
   });
   camperName.addEventListener("keydown", event => { if (event.key === "Enter") camperName.blur(); });
+  // Vehicle brand under the name: plain text, or a logo image the user picks; the image stays in this browser only
+  // (no manufacturer logos are shipped with the app).
+  const brandKey = "campblick.brand";
+  const logoKey = name => "campblick.brandLogo." + name.toLowerCase();
+  const brandError = text => { $("brand-error").textContent = text; $("brand-error").hidden = !text; };
+  function renderBrand() {
+    let name = "";
+    let logo = null;
+    try {
+      name = localStorage.getItem(brandKey) || "";
+      logo = name ? localStorage.getItem(logoKey(name)) : null;
+    } catch (error) { brandError("Marke nicht geladen: " + errorText(error)); }
+    const button = $("camper-brand");
+    button.replaceChildren();
+    button.classList.toggle("is-empty", !name);
+    button.classList.toggle("is-text", !!name && !logo);
+    if (logo) {
+      const image = new Image();
+      image.alt = name;
+      // Square-ish logos (symbols) are shown a bit larger together with the brand name.
+      image.onload = () => {
+        if (image.naturalWidth / image.naturalHeight > 1.8 || button.querySelector("span")) return;
+        const label = document.createElement("span");
+        label.textContent = name;
+        button.classList.add("is-icon");
+        button.append(label);
+      };
+      button.classList.remove("is-icon");
+      image.src = logo;
+      button.append(image);
+    } else { button.classList.remove("is-icon"); button.textContent = name || "Marke waehlen"; }
+    button.setAttribute("aria-label", name ? "Marke " + name + " aendern" : "Marke waehlen");
+    $("brand-select").value = name;
+    $("brand-file").disabled = !name;
+    $("brand-logo-remove").disabled = !logo;
+  }
+  $("camper-brand").addEventListener("click", () => {
+    // The brand is chosen in edit mode only (the button is inert and the placeholder hidden otherwise).
+    if (!editing) return;
+    brandError(""); renderBrand(); $("brand-dialog").showModal();
+  });
+  // Makes a white background around a logo transparent so it also fits the dark mode. Only white that is connected
+  // to the image border is removed, so white parts inside the logo stay.
+  function clearOuterWhite(context, width, height) {
+    const data = context.getImageData(0, 0, width, height);
+    const pixels = data.data;
+    const white = pixel => pixels[pixel * 4] > 225 && pixels[pixel * 4 + 1] > 225 && pixels[pixel * 4 + 2] > 225;
+    const seen = new Uint8Array(width * height);
+    const stack = [];
+    for (let x = 0; x < width; x++) stack.push(x, (height - 1) * width + x);
+    for (let y = 0; y < height; y++) stack.push(y * width, y * width + width - 1);
+    while (stack.length) {
+      const pixel = stack.pop();
+      if (seen[pixel]) continue;
+      seen[pixel] = 1;
+      if (!white(pixel)) continue;
+      pixels[pixel * 4 + 3] = 0;
+      const x = pixel % width;
+      if (x > 0) stack.push(pixel - 1);
+      if (x < width - 1) stack.push(pixel + 1);
+      if (pixel >= width) stack.push(pixel - width);
+      if (pixel < width * (height - 1)) stack.push(pixel + width);
+    }
+    context.putImageData(data, 0, 0);
+  }
+  // Cuts away empty (transparent) margins so the logo uses the available height.
+  function trimTransparent(canvas) {
+    const {width, height} = canvas;
+    const pixels = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+    let left = width, right = -1, top = height, bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (pixels[(y * width + x) * 4 + 3] < 16) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+    if (right < 0) return canvas;
+    const result = document.createElement("canvas");
+    result.width = right - left + 1;
+    result.height = bottom - top + 1;
+    result.getContext("2d").drawImage(canvas, left, top, result.width, result.height, 0, 0, result.width, result.height);
+    return result;
+  }
+  $("brand-select").addEventListener("change", () => {
+    try { localStorage.setItem(brandKey, $("brand-select").value); brandError(""); }
+    catch (error) { brandError("Marke nicht gespeichert: " + errorText(error)); }
+    renderBrand();
+  });
+  $("brand-file").addEventListener("change", () => {
+    const file = $("brand-file").files[0];
+    const name = $("brand-select").value;
+    if (!file || !name) return;
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      // Scaled down so the stored image stays small (localStorage holds only a few MB).
+      const scale = Math.min(1, 480 / image.width, 160 / image.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const context = canvas.getContext("2d", {willReadFrequently:true});
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      clearOuterWhite(context, canvas.width, canvas.height);
+      const trimmed = trimTransparent(canvas);
+      URL.revokeObjectURL(url);
+      try { localStorage.setItem(logoKey(name), trimmed.toDataURL("image/png")); brandError(""); }
+      catch (error) { brandError("Logo nicht gespeichert: " + errorText(error)); }
+      $("brand-file").value = "";
+      renderBrand();
+    };
+    image.onerror = () => { URL.revokeObjectURL(url); brandError("Bild konnte nicht gelesen werden."); };
+    image.src = url;
+  });
+  $("brand-logo-remove").addEventListener("click", () => {
+    const name = $("brand-select").value;
+    try { if (name) localStorage.removeItem(logoKey(name)); } catch (error) { brandError("Logo nicht entfernt: " + errorText(error)); }
+    renderBrand();
+  });
+  renderBrand();
   $("add-display").addEventListener("click", () => {
     $("display-form").reset(); $("display-name").setCustomValidity(""); $("add-dialog").showModal();
   });
@@ -628,6 +914,129 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
     if (save([...displays, display])) { addCard(display); $("add-dialog").close(); }
   });
   displays.forEach(addCard);
+  // Edit mode (like the iOS home screen): a long press on a tile starts it and can be dragged on directly;
+  // tiles are reordered by dragging, removed with x, added with the + tile. Outside edit mode nothing can be changed.
+  const cards = document.querySelector(".cards");
+  let editing = false;
+  let press = null;
+  let drag = null;
+  let suppressUntil = 0;
+  function setEditing(on) {
+    editing = on;
+    cards.classList.toggle("is-editing", on);
+    document.body.classList.toggle("is-editing", on);
+    $("edit-bar").hidden = !on;
+    $("add-display").hidden = !on;
+    // The name is only editable in edit mode; leaving it saves a pending change (blur fires "change").
+    camperName.readOnly = !on;
+    if (!on && document.activeElement === camperName) camperName.blur();
+    if (on) hideHeaterHint();
+  }
+  function cancelPress() {
+    if (press) clearTimeout(press.timer);
+    press = null;
+  }
+  function startDrag(tile, pointerId, x, y) {
+    const rect = tile.getBoundingClientRect();
+    drag = {tile, pointerId, x, y, grabX:x - rect.left, grabY:y - rect.top, moved:false};
+  }
+  function moveDrag(x, y) {
+    const tile = drag.tile;
+    tile.style.transform = "";
+    // The dragged tile ignores pointer events, so this finds the tile underneath the finger.
+    const over = document.elementFromPoint(x, y)?.closest(".card, .add-display");
+    if (over && over !== tile && cards.contains(over)) {
+      const items = [...cards.children];
+      if (over.id === "add-display" || items.indexOf(over) < items.indexOf(tile)) over.before(tile);
+      else over.after(tile);
+    }
+    const rect = tile.getBoundingClientRect();
+    tile.style.transform = "translate(" + (x - drag.grabX - rect.left) + "px," + (y - drag.grabY - rect.top) + "px)";
+  }
+  function saveOrder() {
+    const ids = [...cards.querySelectorAll(":scope > [data-id]")].map(tile => tile.dataset.id);
+    const next = ids.map(id => displays.find(item => item.id === id)).filter(Boolean);
+    if (next.length === displays.length) save(next);
+  }
+  function endDrag() {
+    if (!drag) return;
+    const {tile, moved} = drag;
+    drag = null;
+    tile.classList.remove("is-dragging");
+    tile.style.transform = "";
+    if (moved) { suppressUntil = Date.now() + 500; saveOrder(); }
+  }
+  cards.addEventListener("pointerdown", event => {
+    if (event.button > 0 || press || drag) return;
+    const tile = event.target.closest(".card");
+    if (!tile || event.target.closest(".remove-display")) return;
+    if (editing) { startDrag(tile, event.pointerId, event.clientX, event.clientY); return; }
+    const pointerId = event.pointerId;
+    press = {pointerId, x:event.clientX, y:event.clientY, cx:event.clientX, cy:event.clientY, timer:setTimeout(() => {
+      const {cx, cy} = press;
+      press = null;
+      setEditing(true);
+      suppressUntil = Date.now() + 800;
+      navigator.vibrate?.(15);
+      startDrag(tile, pointerId, cx, cy);
+    }, 550)};
+  });
+  addEventListener("pointermove", event => {
+    if (press && event.pointerId === press.pointerId) {
+      press.cx = event.clientX;
+      press.cy = event.clientY;
+      if (Math.hypot(press.cx - press.x, press.cy - press.y) > 10) cancelPress();
+      return;
+    }
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+      drag.moved = true;
+      drag.tile.classList.add("is-dragging");
+    }
+    moveDrag(event.clientX, event.clientY);
+  });
+  const endPointer = event => {
+    if (press && event.pointerId === press.pointerId) cancelPress();
+    if (drag && event.pointerId === drag.pointerId) endDrag();
+  };
+  addEventListener("pointerup", endPointer);
+  addEventListener("pointercancel", endPointer);
+  // Keeps iOS from scrolling the page while a tile is held after the long press.
+  document.addEventListener("touchmove", event => { if (drag) event.preventDefault(); }, {passive:false});
+  cards.addEventListener("contextmenu", event => event.preventDefault());
+  // No device dialog or Truma link from the release of a long press or while editing.
+  cards.addEventListener("click", event => {
+    const allowed = editing && event.target.closest(".remove-display, #add-display");
+    if (!allowed && (editing || Date.now() < suppressUntil)) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
+  $("edit-done").addEventListener("click", () => setEditing(false));
+  // The theme (dark by default) is already applied by a small script in <head> to avoid a flash; this switches and saves it.
+  const darkMode = $("dark-mode");
+  function applyTheme(dark) {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#111418" : "#f5f6f8";
+    darkMode.checked = dark;
+  }
+  applyTheme(document.documentElement.dataset.theme === "dark");
+  darkMode.addEventListener("change", () => {
+    applyTheme(darkMode.checked);
+    try { localStorage.setItem("campblick.theme", darkMode.checked ? "dark" : "light"); }
+    catch (error) { report("Darstellung nicht gespeichert: " + errorText(error)); }
+  });
+  $("edit-start").addEventListener("click", event => {
+    event.stopPropagation();
+    $("hints").open = false;
+    setEditing(true);
+  });
+  document.addEventListener("click", event => {
+    // composedPath() still knows the tile when the x button has already removed it from the page.
+    const inside = event.composedPath().some(node => node === cards || node.id === "edit-bar" || node.id === "camper-brand" || node.id === "camper-name" || node.localName === "dialog");
+    if (editing && Date.now() >= suppressUntil && !inside) setEditing(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (editing && event.key === "Escape" && !document.querySelector("dialog[open]")) setEditing(false);
+  });
   async function connectAll(manual = false) {
     if (connectingAll) return;
     const status = $("quick-start-status");
@@ -698,6 +1107,8 @@ function renderMeasurementVisual(card, type, value, solarMaximum = 330) {
       scrollTo(0, 0);
     }));
   });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) hideHeaterHint(); });
+  addEventListener("pagehide", hideHeaterHint);
   $("environment-status").textContent = !supported
     ? "Bluetooth ist in diesem Browser nicht verfuegbar. Bitte im Bluetooth Browser oeffnen."
     : "Bluetooth ist in diesem Browser verfuegbar.";
